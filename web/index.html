@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F8FBED">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#171918">
+  <meta name="description" content="Aplikasi Kamus Kutai–Indonesia dengan dataset Apache Parquet.">
+
+  <!-- iOS meta tags & icons -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Kamus Kutai">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png">
+
+  <title>Kamus Kutai</title>
+  <link rel="manifest" href="manifest.json">
+
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg-light: #F8FBED;
+      --bg-dark: #171918;
+      --fg-light: #2C432D;
+      --fg-dark: #DCDEDA;
+      --accent-light: #2C432D;
+      --accent-dark: #A2BAA0;
+      --track-light: #E0E7B6;
+      --track-dark: #2C302D;
+
+      --bg: var(--bg-light);
+      --fg: var(--fg-light);
+      --spinner-color: var(--accent-light);
+      --track-color: var(--track-light);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: var(--bg-dark);
+        --fg: var(--fg-dark);
+        --spinner-color: var(--accent-dark);
+        --track-color: var(--track-dark);
+      }
+    }
+
+    @supports (color: light-dark(white, black)) {
+      :root {
+        --bg: light-dark(var(--bg-light), var(--bg-dark));
+        --fg: light-dark(var(--fg-light), var(--fg-dark));
+        --spinner-color: light-dark(var(--accent-light), var(--accent-dark));
+        --track-color: light-dark(var(--track-light), var(--track-dark));
+      }
+    }
+
+    html,
+    body {
+      margin: 0;
+      height: 100%;
+      background-color: var(--bg);
+      color: var(--fg);
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+
+    #app-loader {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      background-color: var(--bg);
+      z-index: 9999;
+    }
+
+    .loader-stack {
+      display: grid;
+      justify-items: center;
+      gap: 14px;
+    }
+
+    .loader-title {
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+    }
+
+    @property --arc-start {
+      syntax: "<angle>";
+      inherits: false;
+      initial-value: 0deg;
+    }
+
+    @property --arc-end {
+      syntax: "<angle>";
+      inherits: false;
+      initial-value: 0deg;
+    }
+
+    @property --progress-dash-animation {
+      syntax: "*";
+      inherits: false;
+      initial-value: , progress-dash 3s ease-in-out infinite;
+    }
+
+    progress.loading-spinner:indeterminate {
+      --_from: calc(90deg + var(--arc-start, 0deg));
+      --_to: calc(90deg + var(--arc-end, 158deg));
+      --size: 40px;
+      --thickness: 3px;
+      --spinner-duration: 1.5s;
+      --_used-spinner-duration: var(--spinner-duration);
+
+      position: relative;
+      width: var(--size);
+      height: var(--size);
+      border-radius: 50%;
+      appearance: none;
+      border: 0;
+      background: conic-gradient(
+          from var(--_from),
+          var(--spinner-color) calc(var(--_to) - var(--_from)),
+          transparent 0
+        )
+        var(--track-color);
+      animation:
+        progress-spin var(--_used-spinner-duration) linear infinite
+        var(--progress-dash-animation, );
+    }
+
+    @supports (background-clip: border-area) {
+      progress.loading-spinner:indeterminate {
+        background-clip: border-area;
+        border: var(--thickness) solid transparent;
+        background-origin: border-box;
+      }
+    }
+
+    @supports not (background-clip: border-area) {
+      progress.loading-spinner:indeterminate {
+        --clip-boundary: calc(100% - var(--thickness));
+        mask-image: radial-gradient(
+          farthest-side,
+          transparent var(--clip-boundary),
+          black var(--clip-boundary)
+        );
+      }
+    }
+
+    progress.loading-spinner:indeterminate::-webkit-progress-bar {
+      display: none;
+      background: none;
+    }
+
+    progress.loading-spinner:indeterminate::-webkit-progress-value {
+      display: none;
+      background: none;
+    }
+
+    progress.loading-spinner:indeterminate::-moz-progress-bar {
+      display: none;
+      background: none;
+    }
+
+    @media (forced-colors: active) {
+      progress.loading-spinner:indeterminate {
+        forced-color-adjust: none;
+        --spinner-color: CanvasText;
+        --track-color: Canvas;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      progress.loading-spinner:indeterminate {
+        animation: none;
+        --arc-start: 0deg;
+        --arc-end: 158deg;
+      }
+    }
+
+    @keyframes progress-spin {
+      to {
+        rotate: 1turn;
+      }
+    }
+
+    @keyframes progress-dash {
+      from {
+        --arc-start: 0deg;
+        --arc-end: 3deg;
+      }
+      50% {
+        --arc-start: 100deg;
+        --arc-end: 358deg;
+      }
+      to {
+        --arc-start: 360deg;
+        --arc-end: 363deg;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="app-loader">
+    <div class="loader-stack">
+      <progress aria-label="Memuat Kamus Kutai" class="loading-spinner"></progress>
+      <span class="loader-title">Kamus Kutai</span>
+    </div>
+  </div>
+
+  <script>
+    window.addEventListener('flutter-first-frame', () => {
+      document.getElementById('app-loader')?.remove();
+    }, { once: true });
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>
