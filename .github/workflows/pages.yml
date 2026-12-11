@@ -1,5 +1,9 @@
 name: Deploy privacy policy (GitHub Pages)
 
+# NOTE: GitHub Pages must be enabled once by a repo admin (Settings > Pages >
+# Source: GitHub Actions). The workflow token cannot create the site itself
+# ("Resource not accessible by integration"), so enablement:true alone is not enough.
+
 on:
   push:
     branches: [main]
