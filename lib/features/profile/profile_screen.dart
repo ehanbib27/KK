@@ -139,7 +139,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           builder: (context, _) => ListView(
             padding: const EdgeInsets.fromLTRB(18, 10, 18, 30),
             children: [
-              const PageIntro(eyebrow: 'Ruang pribadi', title: 'Profil', subtitle: 'Preferensi lokal untuk pengalaman belajar Kamus Kutai.'),
+              const PageIntro(eyebrow: 'Ruang pribadi', title: 'Profil', subtitle: 'Preferensi lokal untuk pengalaman belajar Kamus Bahasa Kutai.'),
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(18),

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 class AppBreakpoints {
   const AppBreakpoints._();
-
   static const double tablet = 680;
   static const double desktop = 1024;
 }
@@ -19,11 +18,12 @@ class ResponsiveContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // RepaintBoundary prevents parent repaints leaking into content area.
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxWidth),
-        child: child,
+        child: RepaintBoundary(child: child),
       ),
     );
   }

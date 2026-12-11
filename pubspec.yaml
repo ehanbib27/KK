@@ -9,7 +9,6 @@ dependencies:
   flutter:
     sdk: flutter
   image_picker: ^1.1.2
-  image: ^4.3.0
   shared_preferences: ^2.3.2
   parquet: ^0.2.1
   file_picker: ^13.4.0

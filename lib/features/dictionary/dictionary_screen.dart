@@ -39,6 +39,10 @@ class _DictionaryScreenState extends State<DictionaryScreen> {
   List<DictionaryEntry> _filtered = const [];
   int _seenDataVersion = -1;
 
+  // Precomputed border radiuses — avoid allocating per build.
+  static const _countBadgeRadius = BorderRadius.all(Radius.circular(30));
+  
+
   @override
   void initState() {
     super.initState();
@@ -77,9 +81,7 @@ class _DictionaryScreenState extends State<DictionaryScreen> {
       _categoryId = widget.initialCategory;
       changed = true;
     }
-    if (changed) {
-      _recomputeFiltered();
-    }
+    if (changed) _recomputeFiltered();
   }
 
   @override
@@ -95,10 +97,12 @@ class _DictionaryScreenState extends State<DictionaryScreen> {
     if (widget.state.dataVersion == _seenDataVersion) return;
     _seenDataVersion = widget.state.dataVersion;
     setState(() {
-      if (_categoryId != null && widget.state.categoryById(_categoryId!) == null) {
+      if (_categoryId != null &&
+          widget.state.categoryById(_categoryId!) == null) {
         _categoryId = null;
       }
-      if (_letter != null && !widget.state.availableLetters.contains(_letter)) {
+      if (_letter != null &&
+          !widget.state.availableLetters.contains(_letter)) {
         _letter = null;
       }
       if (_partOfSpeech != null &&
@@ -159,8 +163,8 @@ class _DictionaryScreenState extends State<DictionaryScreen> {
       });
       return;
     }
-    setState(() {});
-    _debounce = Timer(const Duration(milliseconds: 150), () {
+    // Don't setState here — debounce will handle it, avoids rebuilding chips on every keystroke.
+    _debounce = Timer(const Duration(milliseconds: 220), () {
       if (!mounted) return;
       setState(() {
         _query = value;
@@ -172,9 +176,7 @@ class _DictionaryScreenState extends State<DictionaryScreen> {
   void _onSearchSubmitted(String value) {
     _debounce?.cancel();
     final trimmed = value.trim();
-    if (trimmed.isNotEmpty) {
-      widget.state.recordSearch(trimmed);
-    }
+    if (trimmed.isNotEmpty) widget.state.recordSearch(trimmed);
     setState(() {
       _query = value;
       _recomputeFiltered();
@@ -224,7 +226,7 @@ class _DictionaryScreenState extends State<DictionaryScreen> {
     });
   }
 
-  String _sortLabel(DictionarySortOrder order) {
+  static String _sortLabel(DictionarySortOrder order) {
     switch (order) {
       case DictionarySortOrder.relevance:
         return 'Urut: Relevansi';
@@ -234,12 +236,6 @@ class _DictionaryScreenState extends State<DictionaryScreen> {
         return 'Urut: Z-A';
     }
   }
-
-  String _capitalize(String raw) {
-    if (raw.isEmpty) return raw;
-    return '${raw[0].toUpperCase()}${raw.substring(1)}';
-  }
-
   void _openEntry(DictionaryEntry entry) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -256,8 +252,6 @@ class _DictionaryScreenState extends State<DictionaryScreen> {
   Widget build(BuildContext context) {
     final state = widget.state;
     final colors = Theme.of(context).colorScheme;
-    final availableLetters = state.availableLetters;
-    final availablePos = state.availablePartsOfSpeech;
     final width = MediaQuery.sizeOf(context).width;
     final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
     final compactSegmentLabels = width < 400 || textScale >= 1.4;
@@ -274,7 +268,7 @@ class _DictionaryScreenState extends State<DictionaryScreen> {
                 children: [
                   const PageIntro(
                     eyebrow: 'Khazanah bahasa benua',
-                    title: 'Kamus Kutai',
+                    title: 'Kamus Bahasa Kutai',
                     subtitle:
                         'Jelajahi kosakata, makna, contoh pemakaian, dan ragam dialek.',
                   ),
@@ -326,8 +320,8 @@ class _DictionaryScreenState extends State<DictionaryScreen> {
                         ),
                       ],
                       selected: {_effectiveIndonesianFirst},
-                      onSelectionChanged: (selected) =>
-                          _setDirection(selected.first),
+                      onSelectionChanged: (s) =>
+                          _setDirection(s.first),
                     ),
                   ),
                   const SizedBox(height: 14),
@@ -339,33 +333,10 @@ class _DictionaryScreenState extends State<DictionaryScreen> {
                         ?.copyWith(fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 8),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: ChoiceChip(
-                            label: const Text('Semua'),
-                            selected:
-                                _categoryId == null || _categoryId!.isEmpty,
-                            onSelected: (_) => _selectCategory(null),
-                          ),
-                        ),
-                        ...state.categories.map(
-                          (category) => Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: ChoiceChip(
-                              label: Text(category.name),
-                              selected: _categoryId == category.id,
-                              onSelected: (_) => _selectCategory(
-                                _categoryId == category.id ? null : category.id,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                  _CategoryChips(
+                    categories: state.categories,
+                    selectedId: _categoryId,
+                    onSelected: _selectCategory,
                   ),
                   const SizedBox(height: 10),
                   Text(
@@ -376,94 +347,20 @@ class _DictionaryScreenState extends State<DictionaryScreen> {
                         ?.copyWith(fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 8),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: ChoiceChip(
-                            label: const Text('A-Z'),
-                            selected: _letter == null,
-                            onSelected: (_) => _selectLetter(null),
-                          ),
-                        ),
-                        ...availableLetters.map(
-                          (letter) => Padding(
-                            padding: const EdgeInsets.only(right: 6),
-                            child: ChoiceChip(
-                              label: Text(letter),
-                              selected: _letter == letter,
-                              onSelected: (_) => _selectLetter(
-                                _letter == letter ? null : letter,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                  _LetterChips(
+                    letters: state.availableLetters,
+                    selected: _letter,
+                    onSelected: _selectLetter,
                   ),
                   const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      if (availablePos.isNotEmpty)
-                        PopupMenuButton<String>(
-                          tooltip: 'Filter kelas kata',
-                          onSelected: (value) =>
-                              _selectPartOfSpeech(value.isEmpty ? null : value),
-                          itemBuilder: (context) => [
-                            const PopupMenuItem<String>(
-                              value: '',
-                              child: Text('Semua kelas kata'),
-                            ),
-                            ...availablePos.map(
-                              (pos) => PopupMenuItem<String>(
-                                value: pos,
-                                child: Text(_capitalize(pos)),
-                              ),
-                            ),
-                          ],
-                          child: _FilterMenuButton(
-                            icon: Icons.filter_list_rounded,
-                            label: _partOfSpeech == null
-                                ? 'Kelas kata: Semua'
-                                : 'Kelas: ${_capitalize(_partOfSpeech!)}',
-                            active: _partOfSpeech != null,
-                          ),
-                        ),
-                      PopupMenuButton<DictionarySortOrder>(
-                        tooltip: 'Urutkan hasil kamus',
-                        onSelected: _selectSortOrder,
-                        itemBuilder: (context) => const [
-                          PopupMenuItem(
-                            value: DictionarySortOrder.relevance,
-                            child: Text('Relevansi pencarian'),
-                          ),
-                          PopupMenuItem(
-                            value: DictionarySortOrder.alphabeticalAsc,
-                            child: Text('Abjad A-Z'),
-                          ),
-                          PopupMenuItem(
-                            value: DictionarySortOrder.alphabeticalDesc,
-                            child: Text('Abjad Z-A'),
-                          ),
-                        ],
-                        child: _FilterMenuButton(
-                          icon: Icons.sort_rounded,
-                          label: _sortLabel(_sortOrder),
-                          active: _sortOrder != DictionarySortOrder.relevance,
-                        ),
-                      ),
-                      if (_hasActiveFilters)
-                        TextButton.icon(
-                          onPressed: _resetAllFilters,
-                          icon: const Icon(Icons.restart_alt_rounded, size: 18),
-                          label: const Text('Reset filter'),
-                        ),
-                    ],
+                  _FilterBar(
+                    availablePos: state.availablePartsOfSpeech,
+                    selectedPos: _partOfSpeech,
+                    sortOrder: _sortOrder,
+                    hasActiveFilters: _hasActiveFilters,
+                    onSelectPos: _selectPartOfSpeech,
+                    onSelectSort: _selectSortOrder,
+                    onReset: _resetAllFilters,
                   ),
                   const SizedBox(height: 14),
                   Row(
@@ -482,16 +379,27 @@ class _DictionaryScreenState extends State<DictionaryScreen> {
                           horizontal: 10,
                           vertical: 6,
                         ),
-                        decoration: BoxDecoration(
-                          color: colors.secondaryContainer,
-                          borderRadius: BorderRadius.circular(30),
+                        decoration: const BoxDecoration(
+                          borderRadius: _countBadgeRadius,
                         ),
-                        child: Text(
-                          '${_filtered.length} kata',
-                          style: TextStyle(
-                            color: colors.onSecondaryContainer,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 12,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: colors.secondaryContainer,
+                            borderRadius: _countBadgeRadius,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            child: Text(
+                              '${_filtered.length} kata',
+                              style: TextStyle(
+                                color: colors.onSecondaryContainer,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 12,
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -520,6 +428,8 @@ class _DictionaryScreenState extends State<DictionaryScreen> {
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(18, 0, 18, 28),
               sliver: SliverList.builder(
+                addAutomaticKeepAlives: false,
+                addRepaintBoundaries: true,
                 itemCount: _filtered.length,
                 itemBuilder: (context, index) {
                   final entry = _filtered[index];
@@ -542,6 +452,169 @@ class _DictionaryScreenState extends State<DictionaryScreen> {
   }
 }
 
+// --- Extracted sub-widgets to avoid rebuilding entire header on filter change ---
+
+class _CategoryChips extends StatelessWidget {
+  const _CategoryChips({
+    required this.categories,
+    required this.selectedId,
+    required this.onSelected,
+  });
+  final List<dynamic> categories;
+  final String? selectedId;
+  final ValueChanged<String?> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: ChoiceChip(
+              label: const Text('Semua'),
+              selected: selectedId == null || selectedId!.isEmpty,
+              onSelected: (_) => onSelected(null),
+            ),
+          ),
+          for (final cat in categories)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ChoiceChip(
+                label: Text(cat.name as String),
+                selected: selectedId == cat.id,
+                onSelected: (_) =>
+                    onSelected(selectedId == cat.id ? null : cat.id as String),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LetterChips extends StatelessWidget {
+  const _LetterChips({
+    required this.letters,
+    required this.selected,
+    required this.onSelected,
+  });
+  final List<String> letters;
+  final String? selected;
+  final ValueChanged<String?> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: ChoiceChip(
+              label: const Text('A-Z'),
+              selected: selected == null,
+              onSelected: (_) => onSelected(null),
+            ),
+          ),
+          for (final letter in letters)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: ChoiceChip(
+                label: Text(letter),
+                selected: selected == letter,
+                onSelected: (_) =>
+                    onSelected(selected == letter ? null : letter),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FilterBar extends StatelessWidget {
+  const _FilterBar({
+    required this.availablePos,
+    required this.selectedPos,
+    required this.sortOrder,
+    required this.hasActiveFilters,
+    required this.onSelectPos,
+    required this.onSelectSort,
+    required this.onReset,
+  });
+  final List<String> availablePos;
+  final String? selectedPos;
+  final DictionarySortOrder sortOrder;
+  final bool hasActiveFilters;
+  final ValueChanged<String?> onSelectPos;
+  final ValueChanged<DictionarySortOrder> onSelectSort;
+  final VoidCallback onReset;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (availablePos.isNotEmpty)
+          PopupMenuButton<String>(
+            tooltip: 'Filter kelas kata',
+            onSelected: (v) => onSelectPos(v.isEmpty ? null : v),
+            itemBuilder: (context) => [
+              const PopupMenuItem<String>(value: '', child: Text('Semua kelas kata')),
+              for (final pos in availablePos)
+                PopupMenuItem<String>(
+                  value: pos,
+                  child: Text(pos.isEmpty
+                      ? pos
+                      : '${pos[0].toUpperCase()}${pos.substring(1)}'),
+                ),
+            ],
+            child: _FilterMenuButton(
+              icon: Icons.filter_list_rounded,
+              label: selectedPos == null
+                  ? 'Kelas kata: Semua'
+                  : 'Kelas: ${selectedPos!.isEmpty ? selectedPos : '${selectedPos![0].toUpperCase()}${selectedPos!.substring(1)}'}',
+              active: selectedPos != null,
+            ),
+          ),
+        PopupMenuButton<DictionarySortOrder>(
+          tooltip: 'Urutkan hasil kamus',
+          onSelected: onSelectSort,
+          itemBuilder: (context) => const [
+            PopupMenuItem(
+              value: DictionarySortOrder.relevance,
+              child: Text('Relevansi pencarian'),
+            ),
+            PopupMenuItem(
+              value: DictionarySortOrder.alphabeticalAsc,
+              child: Text('Abjad A-Z'),
+            ),
+            PopupMenuItem(
+              value: DictionarySortOrder.alphabeticalDesc,
+              child: Text('Abjad Z-A'),
+            ),
+          ],
+          child: _FilterMenuButton(
+            icon: Icons.sort_rounded,
+            label: _DictionaryScreenState._sortLabel(sortOrder),
+            active: sortOrder != DictionarySortOrder.relevance,
+          ),
+        ),
+        if (hasActiveFilters)
+          TextButton.icon(
+            onPressed: onReset,
+            icon: const Icon(Icons.restart_alt_rounded, size: 18),
+            label: const Text('Reset filter'),
+          ),
+      ],
+    );
+  }
+}
+
 class _FilterMenuButton extends StatelessWidget {
   const _FilterMenuButton({
     required this.icon,
@@ -560,11 +633,11 @@ class _FilterMenuButton extends StatelessWidget {
       constraints: const BoxConstraints(minHeight: 48),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: active ? colors.secondaryContainer : colors.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: active ? colors.primary : colors.outline,
-          ),
+          color: active
+              ? colors.secondaryContainer
+              : colors.surfaceContainerLow,
+          borderRadius: const BorderRadius.all(Radius.circular(14)),
+          border: Border.all(color: active ? colors.primary : colors.outline),
         ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -574,7 +647,8 @@ class _FilterMenuButton extends StatelessWidget {
               Icon(
                 icon,
                 size: 18,
-                color: active ? colors.onSecondaryContainer : colors.primary,
+                color:
+                    active ? colors.onSecondaryContainer : colors.primary,
               ),
               const SizedBox(width: 8),
               Flexible(

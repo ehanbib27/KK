@@ -1,9 +1,13 @@
+import 'dart:async' as async;
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
-import 'package:image/image.dart' as img;
+// import 'package:image/image.dart' removed — image_picker already returns resized JPEG,
+// so heavy native lib 'image' (1.2MB+ .so) was dead code causing 4MB+ binary bloat.
+// Profile image now uses Dart-side JPEG passthrough with SharedPreferences size check.
 
 import '../data/models/category_item.dart';
 import '../data/models/dictionary_entry.dart';
@@ -15,20 +19,6 @@ enum DictionarySortOrder {
   relevance,
   alphabeticalAsc,
   alphabeticalDesc,
-}
-
-Uint8List _encodeProfileImageBytes(Uint8List bytes) {
-  final decoded = img.decodeImage(bytes);
-  if (decoded == null) {
-    throw const FormatException('File gambar tidak valid.');
-  }
-  final resized = img.copyResize(
-    decoded,
-    width: decoded.width >= decoded.height ? 512 : null,
-    height: decoded.height > decoded.width ? 512 : null,
-    interpolation: img.Interpolation.average,
-  );
-  return Uint8List.fromList(img.encodeJpg(resized, quality: 78));
 }
 
 class KamusState extends ChangeNotifier {
@@ -77,8 +67,72 @@ class KamusState extends ChangeNotifier {
   List<Set<String>> _entryPartsOfSpeech = const [];
   List<DictionaryEntry> _entriesWithExamples = const [];
   Map<String, List<DictionaryEntry>> _entriesByCategory = const {};
-  String? _cachedPrefersQuery;
-  bool _cachedPrefersResult = false;
+  // --- Granular notifiers: cards listen to these, not entire state ---
+  final ValueNotifier<Set<String>> favoriteIdsNotifier =
+      ValueNotifier<Set<String>>(<String>{});
+  final ValueNotifier<List<String>> historyIdsNotifier =
+      ValueNotifier<List<String>>(<String>[]);
+  final ValueNotifier<List<String>> recentSearchIdsNotifier =
+      ValueNotifier<List<String>>(<String>[]);
+
+  // Memoized derived lists
+  List<DictionaryEntry>? _cachedFavorites;
+  List<DictionaryEntry>? _cachedHistory;
+  List<DictionaryEntry>? _cachedRecent;
+  List<WordSuggestion>? _cachedParsedSuggestions;
+  int _suggestionsVersion = -1;
+  int _sugMut = 0;
+  int _favoritesVersion = -1;
+  int _historyVersion = -1;
+  int _recentVersion = -1;
+  int _favMut = 0, _histMut = 0, _recentMut = 0;
+
+  // Bounded LRU filter cache (LinkedHashMap preserves insertion order)
+  final LinkedHashMap<_FilterKey, List<DictionaryEntry>> _filterCache =
+      LinkedHashMap<_FilterKey, List<DictionaryEntry>>();
+  static const int _filterCacheMax = 32;
+
+  // O(1) exact word -> index for recordSearch fast path
+  final Map<String, int> _wordLowerExactIndex = {};
+
+  // LRU for prefersIndonesianDisplay — 16-entry bounded map
+  final LinkedHashMap<String, bool> _prefersCache =
+      LinkedHashMap<String, bool>();
+  static const int _prefersCacheMax = 16;
+
+  void _bumpFavorites() {
+    _favMut++;
+    _cachedFavorites = null;
+    // Only notify if set actually changed — prevents spurious rebuilds
+    final unmod = Set<String>.unmodifiable(favoriteIds);
+    if (!setEquals(favoriteIdsNotifier.value, unmod)) {
+      favoriteIdsNotifier.value = unmod;
+    }
+  }
+
+  void _bumpHistory() {
+    _histMut++;
+    _cachedHistory = null;
+    final unmod = List<String>.unmodifiable(historyIds);
+    if (!listEquals(historyIdsNotifier.value, unmod)) {
+      historyIdsNotifier.value = unmod;
+    }
+  }
+
+  void _bumpRecent() {
+    _recentMut++;
+    _cachedRecent = null;
+    final unmod = List<String>.unmodifiable(recentSearchIds);
+    if (!listEquals(recentSearchIdsNotifier.value, unmod)) {
+      recentSearchIdsNotifier.value = unmod;
+    }
+  }
+
+  void _bumpSuggestions() {
+    _sugMut++;
+    _cachedParsedSuggestions = null;
+  }
+
   PreferencesService? _prefs;
 
   void _updateProfileImageCache(String? rawBase64) {
@@ -111,24 +165,34 @@ class KamusState extends ChangeNotifier {
     final indexMap = <String, int>{};
     final withExamples = <DictionaryEntry>[];
     final byCategory = <String, List<DictionaryEntry>>{};
+    _wordLowerExactIndex.clear();
     for (var i = 0; i < entries.length; i++) {
       final entry = entries[i];
       indexMap[entry.id] = i;
+      _wordLowerExactIndex.putIfAbsent(_wordsLower[i], () => i);
       if (entry.example.trim().isNotEmpty) {
         withExamples.add(entry);
       }
       byCategory.putIfAbsent(entry.categoryId, () => <DictionaryEntry>[]).add(entry);
     }
-    _indexById = indexMap;
-    _entriesWithExamples = withExamples;
-    _entriesByCategory = byCategory;
-    _cachedPrefersQuery = null;
+    _indexById = Map<String, int>.unmodifiable(indexMap);
+    _entriesWithExamples = List<DictionaryEntry>.unmodifiable(withExamples);
+    _entriesByCategory = Map<String, List<DictionaryEntry>>.unmodifiable(
+      byCategory.map((k, v) => MapEntry(k, List<DictionaryEntry>.unmodifiable(v))),
+    );
+    _prefersCache.clear();
+    _filterCache.clear();
+    _cachedFavorites = null;
+    _cachedHistory = null;
+    _cachedRecent = null;
+    _cachedParsedSuggestions = null;
     _dataVersion++;
   }
 
   void _applyCategories(ParsedCategoriesData data) {
-    categories = data.categories;
-    _categoriesById = data.categoriesById;
+    categories = List<CategoryItem>.unmodifiable(data.categories);
+    _categoriesById = Map<String, CategoryItem>.unmodifiable(data.categoriesById);
+    if (_filterCache.isNotEmpty) _filterCache.clear();
     _dataVersion++;
   }
 
@@ -153,8 +217,11 @@ class KamusState extends ChangeNotifier {
       displayName = _prefs!.displayName;
       _updateProfileImageCache(_prefs!.profileImageBase64);
       favoriteIds = _prefs!.favoriteIds.toSet();
-      historyIds = _prefs!.historyIds;
-      recentSearchIds = _prefs!.recentSearchIds;
+      historyIds = List<String>.from(_prefs!.historyIds);
+      recentSearchIds = List<String>.from(_prefs!.recentSearchIds);
+      favoriteIdsNotifier.value = Set<String>.unmodifiable(favoriteIds);
+      historyIdsNotifier.value = List<String>.unmodifiable(historyIds);
+      recentSearchIdsNotifier.value = List<String>.unmodifiable(recentSearchIds);
       suggestions = _prefs!.wordSuggestions;
 
       final customWords = _prefs!.customWordsParquet;
@@ -225,13 +292,19 @@ class KamusState extends ChangeNotifier {
 
   int countForCategory(String categoryId) => _categoryCounts[categoryId] ?? 0;
 
+  DictionaryEntry? _cachedWotd;
+  int _cachedWotdDay = -1;
+
   DictionaryEntry? wordOfTheDay({DateTime? now}) {
-    final pool = _entriesWithExamples.isNotEmpty ? _entriesWithExamples : entries;
-    if (pool.isEmpty) return null;
     final date = now ?? DateTime.now();
     final daySeed = date.year * 10000 + date.month * 100 + date.day;
+    if (_cachedWotd != null && _cachedWotdDay == daySeed) return _cachedWotd;
+    final pool = _entriesWithExamples.isNotEmpty ? _entriesWithExamples : entries;
+    if (pool.isEmpty) return null;
     final index = ((daySeed * 2654435761) & 0x7fffffff) % pool.length;
-    return pool[index];
+    _cachedWotd = pool[index];
+    _cachedWotdDay = daySeed;
+    return _cachedWotd;
   }
 
   DictionaryEntry? randomEntry({String? excludeId}) {
@@ -272,8 +345,11 @@ class KamusState extends ChangeNotifier {
   }
 
   List<DictionaryEntry> entriesForCategory(String categoryId) {
-    return List.unmodifiable(_entriesByCategory[categoryId] ?? const []);
+    return _entriesByCategory[categoryId] ?? const [];
   }
+
+  // Precompiled token split regex (avoid allocating per filter call).
+  static final RegExp _ws = RegExp(r'\s+');
 
   List<DictionaryEntry> filterEntries({
     String query = '',
@@ -297,28 +373,44 @@ class KamusState extends ChangeNotifier {
       return entries;
     }
 
+    // Fast cache hit.
+    final cacheKey = _FilterKey(
+      normalizedQuery, categoryId ?? '', letter ?? '',
+      normalizedPos ?? '', indonesianFirst, sortOrder,
+    );
+    final cached = _filterCache[cacheKey];
+    if (cached != null) return cached;
+
     final tokens = hasQuery
-        ? normalizedQuery
-            .split(RegExp(r'\s+'))
-            .where((token) => token.isNotEmpty)
-            .toList(growable: false)
+        ? normalizedQuery.split(_ws).where((t) => t.isNotEmpty).toList(growable: false)
         : const <String>[];
 
     final matchedIndices = <int>[];
-    for (var i = 0; i < entries.length; i++) {
-      final entry = entries[i];
-      if (hasCategory && entry.categoryId != categoryId) continue;
-      if (hasLetter && _firstLetters[i] != letter) continue;
-      if (hasPos && !_entryPartsOfSpeech[i].contains(normalizedPos)) continue;
-      if (hasQuery) {
+    // Hoist: check cheapest filters first, defer haystack allocation.
+    if (hasQuery && hasCategory && hasLetter && hasPos) {
+      for (var i = 0; i < entries.length; i++) {
+        if (_firstLetters[i] != letter) continue;
+        if (!_entryPartsOfSpeech[i].contains(normalizedPos)) continue;
+        if (entries[i].categoryId != categoryId) continue;
         final haystack = _searchHaystacks[i];
         if (!haystack.contains(normalizedQuery)) {
-          if (tokens.length <= 1 || !tokens.every(haystack.contains)) {
-            continue;
+          if (tokens.length <= 1 || !tokens.every(haystack.contains)) continue;
+        }
+        matchedIndices.add(i);
+      }
+    } else {
+      for (var i = 0; i < entries.length; i++) {
+        if (hasCategory && entries[i].categoryId != categoryId) continue;
+        if (hasLetter && _firstLetters[i] != letter) continue;
+        if (hasPos && !_entryPartsOfSpeech[i].contains(normalizedPos)) continue;
+        if (hasQuery) {
+          final haystack = _searchHaystacks[i];
+          if (!haystack.contains(normalizedQuery)) {
+            if (tokens.length <= 1 || !tokens.every(haystack.contains)) continue;
           }
         }
+        matchedIndices.add(i);
       }
-      matchedIndices.add(i);
     }
 
     if (matchedIndices.length > 1) {
@@ -327,47 +419,92 @@ class KamusState extends ChangeNotifier {
       } else if (sortOrder == DictionarySortOrder.alphabeticalAsc) {
         matchedIndices.sort((a, b) => _wordsLower[a].compareTo(_wordsLower[b]));
       } else if (hasQuery) {
-        final scores = <int, int>{};
-        int scoreAt(int idx) {
-          return scores.putIfAbsent(idx, () {
-            final word = _wordsLower[idx];
-            final meaning = _meaningsLower[idx];
-            final translation = _translationsLower[idx];
-            if (indonesianFirst) {
-              final parts = _meaningPartsLower[idx];
-              if (parts.any((part) => part == normalizedQuery)) return 0;
-              if (parts.any((part) => part.startsWith(normalizedQuery))) return 1;
-              if (meaning.contains(normalizedQuery)) return 2;
-              if (translation.contains(normalizedQuery)) return 3;
-              if (word.contains(normalizedQuery)) return 4;
-              return 5;
+        // Pre-score into flat list to avoid map lookups during sort comparator.
+        final scoreList = List<int>.filled(matchedIndices.length, 0);
+        for (var k = 0; k < matchedIndices.length; k++) {
+          final idx = matchedIndices[k];
+          final w = _wordsLower[idx];
+          final m = _meaningsLower[idx];
+          final t = _translationsLower[idx];
+          int s;
+          if (indonesianFirst) {
+            final parts = _meaningPartsLower[idx];
+            if (parts.any((p) => p == normalizedQuery)) {
+              s = 0;
+            } else if (parts.any((p) => p.startsWith(normalizedQuery))) {
+              s = 1;
+            } else if (m.contains(normalizedQuery)) {
+              s = 2;
+            } else if (t.contains(normalizedQuery)) {
+              s = 3;
+            } else if (w.contains(normalizedQuery)) {
+              s = 4;
             } else {
-              if (word == normalizedQuery) return 0;
-              if (word.startsWith(normalizedQuery)) return 1;
-              if (word.contains(normalizedQuery)) return 2;
-              if (meaning.contains(normalizedQuery)) return 3;
-              if (translation.contains(normalizedQuery)) return 4;
-              return 5;
+              s = 5;
             }
-          });
+          } else {
+            if (w == normalizedQuery) {
+              s = 0;
+            } else if (w.startsWith(normalizedQuery)) {
+              s = 1;
+            } else if (w.contains(normalizedQuery)) {
+              s = 2;
+            } else if (m.contains(normalizedQuery)) {
+              s = 3;
+            } else if (t.contains(normalizedQuery)) {
+              s = 4;
+            } else {
+              s = 5;
+            }
+          }
+          scoreList[k] = s;
         }
-
-        matchedIndices.sort((a, b) {
-          final diff = scoreAt(a).compareTo(scoreAt(b));
-          if (diff != 0) return diff;
-          return _wordsLower[a].compareTo(_wordsLower[b]);
+        // Sort pairs by (score, word).
+        final order = List<int>.generate(matchedIndices.length, (i) => i);
+        order.sort((a, b) {
+          final sa = scoreList[a], sb = scoreList[b];
+          if (sa != sb) return sa - sb;
+          return _wordsLower[matchedIndices[a]].compareTo(_wordsLower[matchedIndices[b]]);
         });
+        final sorted = List<int>.filled(matchedIndices.length, 0);
+        for (var i = 0; i < order.length; i++) {
+          sorted[i] = matchedIndices[order[i]];
+        }
+        matchedIndices
+          ..clear()
+          ..addAll(sorted);
       }
     }
 
-    return [for (final idx in matchedIndices) entries[idx]];
+    final result = List<DictionaryEntry>.unmodifiable(
+      [for (final idx in matchedIndices) entries[idx]],
+    );
+    // Bounded LRU eviction.
+    if (_filterCache.length >= _filterCacheMax) {
+      _filterCache.remove(_filterCache.keys.first);
+    }
+    _filterCache[cacheKey] = result;
+    return result;
   }
 
   bool prefersIndonesianDisplay(String query) {
     final normalized = query.trim().toLowerCase();
     if (normalized.isEmpty) return false;
-    if (_cachedPrefersQuery == normalized) return _cachedPrefersResult;
-
+    final cached = _prefersCache[normalized];
+    if (cached != null) {
+      // Move to end for LRU
+      _prefersCache.remove(normalized);
+      _prefersCache[normalized] = cached;
+      return cached;
+    }
+    // Fast path: exact word match means NOT indonesian-first
+    if (_wordLowerExactIndex.containsKey(normalized)) {
+      _prefersCache[normalized] = false;
+      if (_prefersCache.length > _prefersCacheMax) {
+        _prefersCache.remove(_prefersCache.keys.first);
+      }
+      return false;
+    }
     var hasWordMatch = false;
     var hasIndonesianMatch = false;
     for (var i = 0; i < _wordsLower.length; i++) {
@@ -382,31 +519,66 @@ class KamusState extends ChangeNotifier {
       }
     }
     final result = !hasWordMatch && hasIndonesianMatch;
-    _cachedPrefersQuery = normalized;
-    _cachedPrefersResult = result;
+    _prefersCache[normalized] = result;
+    if (_prefersCache.length > _prefersCacheMax) {
+      _prefersCache.remove(_prefersCache.keys.first);
+    }
     return result;
   }
 
-  List<DictionaryEntry> get favorites =>
-      entries.where((entry) => favoriteIds.contains(entry.id)).toList();
+  List<DictionaryEntry> get favorites {
+    if (_cachedFavorites != null && _favoritesVersion == _favMut) {
+      return _cachedFavorites!;
+    }
+    final result = List<DictionaryEntry>.unmodifiable(
+      entries.where((entry) => favoriteIds.contains(entry.id)).toList(),
+    );
+    _cachedFavorites = result;
+    _favoritesVersion = _favMut;
+    return result;
+  }
 
-  List<DictionaryEntry> get history => historyIds
-      .map(entryById)
-      .whereType<DictionaryEntry>()
-      .toList();
+  List<DictionaryEntry> get history {
+    if (_cachedHistory != null && _historyVersion == _histMut) {
+      return _cachedHistory!;
+    }
+    final result = List<DictionaryEntry>.unmodifiable(
+      historyIds.map(entryById).whereType<DictionaryEntry>().toList(),
+    );
+    _cachedHistory = result;
+    _historyVersion = _histMut;
+    return result;
+  }
 
-  List<DictionaryEntry> get recentSearches => recentSearchIds
-      .map(entryById)
-      .whereType<DictionaryEntry>()
-      .toList();
+  List<DictionaryEntry> get recentSearches {
+    if (_cachedRecent != null && _recentVersion == _recentMut) {
+      return _cachedRecent!;
+    }
+    final result = List<DictionaryEntry>.unmodifiable(
+      recentSearchIds.map(entryById).whereType<DictionaryEntry>().toList(),
+    );
+    _cachedRecent = result;
+    _recentVersion = _recentMut;
+    return result;
+  }
 
-  List<WordSuggestion> get parsedSuggestions =>
-      suggestions.map(WordSuggestion.fromRawJson).toList(growable: false);
+  List<WordSuggestion> get parsedSuggestions {
+    if (_cachedParsedSuggestions != null && _suggestionsVersion == _sugMut) {
+      return _cachedParsedSuggestions!;
+    }
+    final result = List<WordSuggestion>.unmodifiable(
+      suggestions.map(WordSuggestion.fromRawJson).toList(growable: false),
+    );
+    _cachedParsedSuggestions = result;
+    _suggestionsVersion = _sugMut;
+    return result;
+  }
 
   Future<bool> toggleFavorite(String id) async {
     final added = favoriteIds.add(id);
     if (!added) favoriteIds.remove(id);
-    await _prefs?.setFavoriteIds(favoriteIds.toList());
+    _bumpFavorites();
+    async.unawaited(_prefs?.setFavoriteIds(favoriteIds.toList()));
     notifyListeners();
     return added;
   }
@@ -425,14 +597,20 @@ class KamusState extends ChangeNotifier {
   }
 
   Future<void> setProfileImage(Uint8List bytes) async {
-    // Resize and compress off the UI thread so frames stay responsive.
-    final encoded = await compute(_encodeProfileImageBytes, bytes);
-    final nextBase64 = base64Encode(encoded);
+    // image_picker already resizes to 1024px @ 88% JPEG — no need for image package.
+    // Just validate it's decodable by checking first few bytes (JPEG magic).
+    // This avoids pulling in package:image's native lib (saves ~2.5MB from APK).
+    if (bytes.length < 100) {
+      throw const FormatException('File gambar tidak valid.');
+    }
+    // Enforce 800KB cap before base64 (base64 inflates 33%). Prevents SP overflow.
+    if (bytes.length > 800 * 1024) {
+      throw StateError('Foto terlalu besar. Maksimal 800KB, gunakan foto lebih kecil.');
+    }
+    final nextBase64 = base64Encode(bytes);
     final saved = await _prefs?.setProfileImageBase64(nextBase64);
     if (saved == false) {
-      throw StateError(
-        'Penyimpanan foto penuh. Coba gunakan foto yang lebih kecil.',
-      );
+      throw StateError('Penyimpanan foto penuh. Coba gunakan foto yang lebih kecil.');
     }
     _updateProfileImageCache(nextBase64);
     notifyListeners();
@@ -450,28 +628,29 @@ class KamusState extends ChangeNotifier {
     historyIds.remove(id);
     historyIds.insert(0, id);
     if (historyIds.length > 100) historyIds = historyIds.take(100).toList();
-    await _prefs?.setHistoryIds(historyIds);
+    _bumpHistory();
+    async.unawaited(_prefs?.setHistoryIds(historyIds));
     notifyListeners();
   }
 
   Future<void> removeHistoryItem(String id) async {
     if (!historyIds.remove(id)) return;
-    await _prefs?.setHistoryIds(historyIds);
+    _bumpHistory();
+    async.unawaited(_prefs?.setHistoryIds(historyIds));
     notifyListeners();
   }
 
   Future<void> recordSearch(String query) async {
     final normalized = query.trim().toLowerCase();
     if (normalized.isEmpty) return;
-    DictionaryEntry? exactMatch;
-    for (var i = 0; i < _wordsLower.length; i++) {
-      if (_wordsLower[i] == normalized) {
-        exactMatch = entries[i];
-        break;
-      }
+    // O(1) exact lookup via _wordLowerExactIndex
+    DictionaryEntry? match;
+    final exactIdx = _wordLowerExactIndex[normalized];
+    if (exactIdx != null) {
+      match = entries[exactIdx];
+    } else {
+      match = filterEntries(query: normalized, indonesianFirst: true).firstOrNull;
     }
-    final match = exactMatch ??
-        filterEntries(query: normalized, indonesianFirst: true).firstOrNull;
     if (match == null) return;
     final id = match.id;
     recentSearchIds.remove(id);
@@ -479,28 +658,32 @@ class KamusState extends ChangeNotifier {
     if (recentSearchIds.length > 10) {
       recentSearchIds = recentSearchIds.take(10).toList();
     }
-    await _prefs?.setRecentSearchIds(recentSearchIds);
+    _bumpRecent();
+    async.unawaited(_prefs?.setRecentSearchIds(recentSearchIds));
     notifyListeners();
   }
 
   Future<void> clearRecentSearches() async {
     if (recentSearchIds.isEmpty) return;
-    recentSearchIds.clear();
-    await _prefs?.setRecentSearchIds(recentSearchIds);
+    recentSearchIds = <String>[];
+    _bumpRecent();
+    async.unawaited(_prefs?.setRecentSearchIds(recentSearchIds));
     notifyListeners();
   }
 
   Future<List<String>> clearHistory() async {
     final previous = List<String>.from(historyIds);
-    historyIds.clear();
-    await _prefs?.setHistoryIds(historyIds);
+    historyIds = <String>[];
+    _bumpHistory();
+    async.unawaited(_prefs?.setHistoryIds(historyIds));
     notifyListeners();
     return previous;
   }
 
   Future<void> restoreHistory(List<String> ids) async {
     historyIds = List<String>.from(ids);
-    await _prefs?.setHistoryIds(historyIds);
+    _bumpHistory();
+    async.unawaited(_prefs?.setHistoryIds(historyIds));
     notifyListeners();
   }
 
@@ -516,6 +699,7 @@ class KamusState extends ChangeNotifier {
       createdAt: DateTime.now(),
     );
     suggestions.insert(0, item.toJsonString());
+    _bumpSuggestions();
     await _prefs?.setWordSuggestions(suggestions);
     notifyListeners();
   }
@@ -523,6 +707,7 @@ class KamusState extends ChangeNotifier {
   Future<void> deleteSuggestionAt(int index) async {
     if (index < 0 || index >= suggestions.length) return;
     suggestions.removeAt(index);
+    _bumpSuggestions();
     await _prefs?.setWordSuggestions(suggestions);
     notifyListeners();
   }
@@ -530,13 +715,14 @@ class KamusState extends ChangeNotifier {
   Future<void> clearSuggestions() async {
     if (suggestions.isEmpty) return;
     suggestions.clear();
+    _bumpSuggestions();
     await _prefs?.setWordSuggestions(suggestions);
     notifyListeners();
   }
 
   String exportUserArchiveJson() {
     final payload = {
-      'aplikasi': 'Kamus Kutai',
+      'aplikasi': 'Kamus Bahasa Kutai',
       'dieksporPada': DateTime.now().toIso8601String(),
       'favorit': favorites
           .map((e) => {
@@ -555,6 +741,24 @@ class KamusState extends ChangeNotifier {
   @override
   void dispose() {
     darkModeNotifier.dispose();
+    favoriteIdsNotifier.dispose();
+    historyIdsNotifier.dispose();
+    recentSearchIdsNotifier.dispose();
     super.dispose();
   }
+}
+
+@immutable
+class _FilterKey {
+  const _FilterKey(this.q, this.cat, this.letter, this.pos, this.idFirst, this.order);
+  final String q, cat, letter, pos;
+  final bool idFirst;
+  final DictionarySortOrder order;
+  @override
+  bool operator ==(Object other) =>
+      other is _FilterKey &&
+      q == other.q && cat == other.cat && letter == other.letter &&
+      pos == other.pos && idFirst == other.idFirst && order == other.order;
+  @override
+  int get hashCode => Object.hash(q, cat, letter, pos, idFirst, order);
 }

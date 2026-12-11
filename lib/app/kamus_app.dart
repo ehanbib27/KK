@@ -66,7 +66,7 @@ class _KamusBootstrapAppState extends State<KamusBootstrapApp> {
       return StartupErrorApp(error: _error!, onRetry: _load);
     }
     return MaterialApp(
-      title: 'Kamus Kutai',
+      title: 'Kamus Bahasa Kutai',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
@@ -80,7 +80,7 @@ class _KamusBootstrapAppState extends State<KamusBootstrapApp> {
                 const CircularProgressIndicator(),
                 const SizedBox(height: 16),
                 Text(
-                  'Memuat Kamus Kutai...',
+                  'Memuat Kamus Bahasa Kutai...',
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),
@@ -108,7 +108,7 @@ class StartupErrorApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Kamus Kutai',
+      title: 'Kamus Bahasa Kutai',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
@@ -178,7 +178,7 @@ class KamusKutaiApp extends StatelessWidget {
       valueListenable: state.darkModeNotifier,
       builder: (context, isDarkMode, _) {
         return MaterialApp(
-          title: 'Kamus Kutai',
+          title: 'Kamus Bahasa Kutai',
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light(),
           darkTheme: AppTheme.dark(),

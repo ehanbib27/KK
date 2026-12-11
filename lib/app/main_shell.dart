@@ -10,6 +10,23 @@ import '../features/home/home_screen.dart';
 import '../features/profile/profile_screen.dart';
 import '../state/kamus_state.dart';
 
+// Const destinations — no record allocation per build.
+const _destLabels = ['Beranda', 'Kamus', 'Kategori', 'Favorit', 'Tentang'];
+const _destIcons = [
+  Icons.home_outlined,
+  Icons.menu_book_outlined,
+  Icons.grid_view_outlined,
+  Icons.bookmark_border_rounded,
+  Icons.auto_stories_outlined,
+];
+const _destSelectedIcons = [
+  Icons.home_rounded,
+  Icons.menu_book_rounded,
+  Icons.grid_view_rounded,
+  Icons.bookmark_rounded,
+  Icons.auto_stories_rounded,
+];
+
 class MainShell extends StatefulWidget {
   const MainShell({super.key, required this.state});
   final KamusState state;
@@ -46,33 +63,7 @@ class _MainShellState extends State<MainShell> {
     });
   }
 
-  static const _destinations = [
-    (
-      label: 'Beranda',
-      icon: Icons.home_outlined,
-      selectedIcon: Icons.home_rounded,
-    ),
-    (
-      label: 'Kamus',
-      icon: Icons.menu_book_outlined,
-      selectedIcon: Icons.menu_book_rounded,
-    ),
-    (
-      label: 'Kategori',
-      icon: Icons.grid_view_outlined,
-      selectedIcon: Icons.grid_view_rounded,
-    ),
-    (
-      label: 'Favorit',
-      icon: Icons.bookmark_border_rounded,
-      selectedIcon: Icons.bookmark_rounded,
-    ),
-    (
-      label: 'Tentang',
-      icon: Icons.auto_stories_outlined,
-      selectedIcon: Icons.auto_stories_rounded,
-    ),
-  ];
+
 
   @override
   Widget build(BuildContext context) {
@@ -82,23 +73,28 @@ class _MainShellState extends State<MainShell> {
     final useRail = width >= AppBreakpoints.tablet;
     final extendRail = width >= AppBreakpoints.desktop;
 
+    // Screens wrapped in RepaintBoundary to isolate repaints across tabs.
     final screens = <Widget>[
-      HomeScreen(
-        state: state,
-        onSearch: _search,
-        onOpenDictionary: () => setState(() => _selectedIndex = 1),
-        onOpenCategories: () => setState(() => _selectedIndex = 2),
-        onOpenCategory: _openCategory,
+      RepaintBoundary(
+        child: HomeScreen(
+          state: state,
+          onSearch: _search,
+          onOpenDictionary: () => setState(() => _selectedIndex = 1),
+          onOpenCategories: () => setState(() => _selectedIndex = 2),
+          onOpenCategory: _openCategory,
+        ),
       ),
-      DictionaryScreen(
-        state: state,
-        initialQuery: _searchSeed,
-        initialCategory: _categorySeed,
-        requestId: _dictionaryRequestId,
+      RepaintBoundary(
+        child: DictionaryScreen(
+          state: state,
+          initialQuery: _searchSeed,
+          initialCategory: _categorySeed,
+          requestId: _dictionaryRequestId,
+        ),
       ),
-      CategoryScreen(state: state, onOpenCategory: _openCategory),
-      FavoritesScreen(state: state, onOpenCategory: _openCategory),
-      AboutScreen(state: state),
+      RepaintBoundary(child: CategoryScreen(state: state, onOpenCategory: _openCategory)),
+      RepaintBoundary(child: FavoritesScreen(state: state, onOpenCategory: _openCategory)),
+      RepaintBoundary(child: AboutScreen(state: state)),
     ];
 
     final content = IndexedStack(index: _selectedIndex, children: screens);
@@ -127,7 +123,7 @@ class _MainShellState extends State<MainShell> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const Text(
-                    'Kamus Kutai',
+                    'Kamus Bahasa Kutai',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
@@ -148,33 +144,23 @@ class _MainShellState extends State<MainShell> {
           ],
         ),
         actions: [
-          ListenableBuilder(
-            listenable: state,
-            builder: (context, _) => Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  tooltip: state.isDarkMode ? 'Tema terang' : 'Tema gelap',
-                  onPressed: () => state.setDarkMode(!state.isDarkMode),
-                  icon: Icon(
-                    state.isDarkMode
-                        ? Icons.light_mode_rounded
-                        : Icons.dark_mode_rounded,
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(right: 10),
-                  child: IconButton(
-                    tooltip: 'Profil',
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => ProfileScreen(state: state),
-                      ),
-                    ),
-                    icon: ProfileAvatar(state: state, radius: 18),
-                  ),
-                ),
-              ],
+          // Granular: only rebuilds dark-mode toggle, not whole AppBar.
+          ValueListenableBuilder<bool>(
+            valueListenable: state.darkModeNotifier,
+            builder: (context, dark, _) => IconButton(
+              tooltip: dark ? 'Tema terang' : 'Tema gelap',
+              onPressed: () => state.setDarkMode(!dark),
+              icon: Icon(dark ? Icons.light_mode_rounded : Icons.dark_mode_rounded),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: 10),
+            child: IconButton(
+              tooltip: 'Profil',
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => ProfileScreen(state: state)),
+              ),
+              icon: ProfileAvatar(state: state, radius: 18),
             ),
           ),
         ],
@@ -185,17 +171,14 @@ class _MainShellState extends State<MainShell> {
                 NavigationRail(
                   selectedIndex: _selectedIndex,
                   extended: extendRail,
-                  labelType: extendRail
-                      ? NavigationRailLabelType.none
-                      : NavigationRailLabelType.all,
-                  onDestinationSelected: (index) =>
-                      setState(() => _selectedIndex = index),
+                  labelType: extendRail ? NavigationRailLabelType.none : NavigationRailLabelType.all,
+                  onDestinationSelected: (index) => setState(() => _selectedIndex = index),
                   destinations: [
-                    for (final item in _destinations)
+                    for (var i = 0; i < _destLabels.length; i++)
                       NavigationRailDestination(
-                        icon: Icon(item.icon),
-                        selectedIcon: Icon(item.selectedIcon),
-                        label: Text(item.label),
+                        icon: Icon(_destIcons[i]),
+                        selectedIcon: Icon(_destSelectedIcons[i]),
+                        label: Text(_destLabels[i]),
                       ),
                   ],
                 ),
@@ -208,14 +191,13 @@ class _MainShellState extends State<MainShell> {
           ? null
           : NavigationBar(
               selectedIndex: _selectedIndex,
-              onDestinationSelected: (index) =>
-                  setState(() => _selectedIndex = index),
+              onDestinationSelected: (index) => setState(() => _selectedIndex = index),
               destinations: [
-                for (final item in _destinations)
+                for (var i = 0; i < _destLabels.length; i++)
                   NavigationDestination(
-                    icon: Icon(item.icon),
-                    selectedIcon: Icon(item.selectedIcon),
-                    label: item.label,
+                    icon: Icon(_destIcons[i]),
+                    selectedIcon: Icon(_destSelectedIcons[i]),
+                    label: _destLabels[i],
                   ),
               ],
             ),

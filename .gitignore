@@ -16,3 +16,20 @@ windows/flutter/ephemeral/
 linux/flutter/ephemeral/
 web/flutter_bootstrap.js
 web/version.json
+
+# Signing secrets — never commit (see flutter.dev/to/reference-keystore)
+android/key.properties
+**/*.jks
+**/*.keystore
+
+# Local tool intermediates (regenerable from PDFs/JSON sources)
+tool/kosakata_lengkap.json
+tool/kutai_final.json
+tool/kutai_parsed.json
+tool/kutai_parsed_full.json
+tool/kutai_raw.json
+tool/kategori_new.parquet
+tool/kosakata_lengkap_new.parquet
+tool/kosakata_lengkap_old_backup.parquet
+tool/SAMPLE_ENTRIES.json
+PROCESSING_REPORT.md

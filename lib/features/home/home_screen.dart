@@ -60,23 +60,30 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => _spotlightOverride = next);
   }
 
-  List<DictionaryEntry> _resolveFeatured(
-    KamusState state,
-    String? excludeId,
-  ) {
+  // Cache featured computation: same excludeId + same dataVersion = same result.
+  List<DictionaryEntry> _featCache = const [];
+  String? _featExclude;
+  int _featVersion = -1;
+
+  List<DictionaryEntry> _resolveFeatured(KamusState state, String? excludeId) {
+    if (_featExclude == excludeId && _featVersion == state.dataVersion && _featCache.isNotEmpty) {
+      return _featCache;
+    }
     final curated = <DictionaryEntry?>[
       state.entryById('awang'),
       state.entryById('kula'),
       state.entryById('hanyut'),
-    ]
-        .whereType<DictionaryEntry>()
-        .where((e) => e.id != excludeId)
-        .toList();
-    if (curated.isNotEmpty) return curated;
-    return state.entries
-        .where((e) => e.id != excludeId)
-        .take(3)
-        .toList(growable: false);
+    ].whereType<DictionaryEntry>().where((e) => e.id != excludeId).toList();
+    List<DictionaryEntry> result;
+    if (curated.isNotEmpty) {
+      result = curated;
+    } else {
+      result = state.entries.where((e) => e.id != excludeId).take(3).toList(growable: false);
+    }
+    _featCache = result;
+    _featExclude = excludeId;
+    _featVersion = state.dataVersion;
+    return result;
   }
 
   @override
@@ -86,15 +93,17 @@ class _HomeScreenState extends State<HomeScreen> {
     final width = MediaQuery.sizeOf(context).width;
     final wideLayout = width >= AppBreakpoints.tablet;
 
-    return ListenableBuilder(
-      listenable: state,
-      builder: (context, _) {
-        final dailyWord = _spotlightOverride != null &&
-                state.entryById(_spotlightOverride!.id) != null
-            ? state.entryById(_spotlightOverride!.id)
-            : state.wordOfTheDay();
-        final featured = _resolveFeatured(state, dailyWord?.id);
-        final recent = state.recentSearches;
+    return ValueListenableBuilder<List<String>>(
+      valueListenable: state.recentSearchIdsNotifier,
+      builder: (context, _, _) {
+        return ListenableBuilder(
+          listenable: state,
+          builder: (context, _) {
+            final dailyWord = _spotlightOverride != null && state.entryById(_spotlightOverride!.id) != null
+                ? state.entryById(_spotlightOverride!.id)
+                : state.wordOfTheDay();
+            final featured = _resolveFeatured(state, dailyWord?.id);
+            final recent = state.recentSearches;
 
         return ResponsiveContent(
           maxWidth: 920,
@@ -327,6 +336,8 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ],
           ),
+            );
+          },
         );
       },
     );

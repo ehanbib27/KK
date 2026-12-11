@@ -1,4 +1,4 @@
-# Kamus Kutai: Flutter
+# Kamus Bahasa Kutai: Flutter
 
 Versi Flutter dari prototipe web multi-halaman [ciel-15/ui-kamus-aplikasi](https://github.com/ciel-15/ui-kamus-aplikasi). UI dibangun ulang dengan widget Flutter, sedangkan struktur kosakata dan kategori tetap disimpan dalam format Apache Parquet.
 

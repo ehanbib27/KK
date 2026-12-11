@@ -29,11 +29,11 @@ class AboutScreen extends StatelessWidget {
             ]),
           ),
           const SizedBox(height: 20),
-          const PageIntro(eyebrow: 'Dokumentasi terbuka', title: 'Tentang Kamus Kutai', subtitle: 'Ruang digital untuk mengenal, merawat, dan mempelajari kosakata bahasa Kutai.'),
+          const PageIntro(eyebrow: 'Dokumentasi terbuka', title: 'Tentang Kamus Bahasa Kutai', subtitle: 'Ruang digital untuk mengenal, merawat, dan mempelajari kosakata bahasa Kutai.'),
           Card(child: Padding(padding: const EdgeInsets.all(18), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [Icon(Icons.history_edu_rounded, color: colors.primary), const SizedBox(width: 10), Expanded(child: Text('Bahasa menyimpan cerita', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)))]),
             const SizedBox(height: 10),
-            const Text('Kamus Kutai adalah prototipe dokumentasi digital untuk memperkenalkan kosakata, ungkapan, contoh pemakaian, dan ragam dialek Kutai. Data awal disimpan terpisah dari tampilan agar mudah dikembangkan dan diperiksa kembali.', style: TextStyle(height: 1.6)),
+            const Text('Kamus Bahasa Kutai adalah prototipe dokumentasi digital untuk memperkenalkan kosakata, ungkapan, contoh pemakaian, dan ragam dialek Kutai. Data awal disimpan terpisah dari tampilan agar mudah dikembangkan dan diperiksa kembali.', style: TextStyle(height: 1.6)),
             const SizedBox(height: 12),
             Text('Catatan: makna serta contoh kata perlu diverifikasi bersama penutur lokal sebelum dijadikan rujukan resmi.', style: TextStyle(color: colors.onSurfaceVariant, fontStyle: FontStyle.italic, height: 1.5)),
           ]))),
@@ -69,7 +69,7 @@ class AboutScreen extends StatelessWidget {
             ),
           ]))),
           const SizedBox(height: 16),
-          Center(child: Text('Kamus Kutai · Edisi Flutter · Data Apache Parquet', style: Theme.of(context).textTheme.labelSmall?.copyWith(color: colors.onSurfaceVariant))),
+          Center(child: Text('Kamus Bahasa Kutai · Edisi Flutter · Data Apache Parquet', style: Theme.of(context).textTheme.labelSmall?.copyWith(color: colors.onSurfaceVariant))),
         ],
       ),
     );

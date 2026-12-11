@@ -1,0 +1,50 @@
+[
+  {
+    "id":"keluarga",
+    "nama":"Keluarga",
+    "deskripsi":"Istilah kekerabatan dan keluarga",
+    "ikon":"groups"
+  },
+  {
+    "id":"alam",
+    "nama":"Alam",
+    "deskripsi":"Alam, lingkungan, tumbuhan",
+    "ikon":"water"
+  },
+  {
+    "id":"aktivitas",
+    "nama":"Aktivitas",
+    "deskripsi":"Kata kerja dan aktivitas harian",
+    "ikon":"directions_run"
+  },
+  {
+    "id":"budaya",
+    "nama":"Budaya",
+    "deskripsi":"Adat, budaya, tradisi Kutai",
+    "ikon":"temple_buddhist"
+  },
+  {
+    "id":"makanan",
+    "nama":"Makanan",
+    "deskripsi":"Makanan, minuman, bahan masak",
+    "ikon":"restaurant"
+  },
+  {
+    "id":"hewan",
+    "nama":"Hewan",
+    "deskripsi":"Nama hewan dan makhluk",
+    "ikon":"pets"
+  },
+  {
+    "id":"tempat",
+    "nama":"Tempat",
+    "deskripsi":"Tempat, bangunan, geografi",
+    "ikon":"landscape"
+  },
+  {
+    "id":"ungkapan",
+    "nama":"Ungkapan",
+    "deskripsi":"Ungkapan dan kosakata umum",
+    "ikon":"chat_bubble"
+  }
+]

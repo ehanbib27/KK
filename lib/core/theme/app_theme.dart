@@ -53,7 +53,13 @@ const Color kamusDarkOnErrorContainer = Color(0xFFF7DCD5);
 class AppTheme {
   const AppTheme._();
 
-  static ThemeData light() {
+  static ThemeData? _lightCache;
+  static ThemeData? _darkCache;
+
+  static ThemeData light() => _lightCache ??= _buildLight();
+  static ThemeData dark() => _darkCache ??= _buildDark();
+
+  static ThemeData _buildLight() {
     final scheme = ColorScheme.fromSeed(
       seedColor: kamusGreen,
       brightness: Brightness.light,
@@ -72,7 +78,7 @@ class AppTheme {
     return _base(scheme);
   }
 
-  static ThemeData dark() {
+  static ThemeData _buildDark() {
     final scheme = ColorScheme.fromSeed(
       seedColor: kamusDarkPrimary,
       brightness: Brightness.dark,

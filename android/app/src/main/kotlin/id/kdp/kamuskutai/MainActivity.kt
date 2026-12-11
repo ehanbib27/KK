@@ -1,4 +1,4 @@
-package com.example.ui_kamus_aplikasi
+package id.kdp.kamuskutai
 
 import io.flutter.embedding.android.FlutterActivity
 
